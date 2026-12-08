@@ -13,8 +13,8 @@ using Volco.Core.Programs;
 namespace Volco.App.ViewModels;
 
 /// <summary>What a row of the target dialog sets: the main output, a device, an app, "Other app…"
-/// (a file picker) or everything else.</summary>
-public enum TargetKind { Main, Device, App, OtherApp, Rest }
+/// (a file picker), everything else, or an app everything else leaves out (its Except list).</summary>
+public enum TargetKind { Main, Device, App, OtherApp, Rest, Excluded }
 
 /// <summary>One row of the target dialog. <see cref="OwnedBy"/> is the name of another slider that
 /// has the app; <see cref="Highlight"/> holds the positions in <see cref="Name"/> that matched.</summary>
@@ -42,13 +42,25 @@ public sealed record TargetItem(string Key, string Name, string Secondary, Targe
     /// <summary>A device row: it has the device menu (Rename, Icon).</summary>
     public bool IsDevice => Kind == TargetKind.Device;
 
-    public bool ShowGlyph => Kind != TargetKind.App;
-    public bool ShowAppIcon => Kind == TargetKind.App && AppIcon is not null;
-    public bool ShowLetter => Kind == TargetKind.App && AppIcon is null;
+    private bool IsAppRow => Kind is TargetKind.App or TargetKind.Excluded;
+
+    public bool ShowGlyph => !IsAppRow;
+    public bool ShowAppIcon => IsAppRow && AppIcon is not null;
+    public bool ShowLetter => IsAppRow && AppIcon is null;
     public bool HasMeter => Meter is not null;
 
+    /// <summary>A row of Everything else's Except list: indented under it.</summary>
+    public bool IsNested => Kind == TargetKind.Excluded || Key == ExceptOtherAppKey;
+
+    /// <summary>An Except row of an app another slider has: it is left out already, so it can't be
+    /// ticked.</summary>
+    public bool IsLocked => Kind == TargetKind.Excluded && OwnedBy is not null;
+
+    /// <summary>The Except list's "Other app…".</summary>
+    public const string ExceptOtherAppKey = "except:other-app";
+
     public bool IsRadio => Kind is TargetKind.Main or TargetKind.Device or TargetKind.Rest;
-    public bool IsCheck => Kind == TargetKind.App;
+    public bool IsCheck => IsAppRow;
     public bool HasMark => IsRadio || IsCheck;
     public bool HasSecondary => Secondary.Length > 0;
     public bool HasOwner => OwnedBy is not null;

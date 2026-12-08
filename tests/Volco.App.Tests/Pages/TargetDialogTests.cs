@@ -319,6 +319,166 @@ public class TargetDialogTests
         Assert.True(s.Vm.Sliders.Items[0].IsOtherApps);
     }
 
+    // ── Everything else: Except (spec docs/design/everything-else-exclusions.md) ──────────────
+
+    private static TargetItem ItemByKey(Shown s, string key) => s.Dialog.Sections.SelectMany(x => x.Items).First(i => i.Key == key);
+
+    private static Button RowByKey(Shown s, string key) => Rows(s).First(b => ((TargetItem)b.DataContext!).Key == key);
+
+    private static void ClickKey(Shown s, string key)
+    {
+        RowByKey(s, key).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Settle(s.Window);
+    }
+
+    private static IEnumerable<TargetItem> ExceptRows(Shown s)
+        => s.Dialog.Sections.SelectMany(x => x.Items).Where(i => i.Key.StartsWith("except:", StringComparison.Ordinal));
+
+    [AvaloniaFact]
+    public void EverythingElse_ShowsExceptList_OnlyWhileChosen()
+    {
+        using var s = Show();
+        Open(s);
+        Assert.Empty(ExceptRows(s));
+        Assert.Equal("", Item(s, "Everything else").Secondary);
+
+        Click(s, "Everything else");
+        var other = s.Dialog.Sections.Single(x => x.Name == "Other").Items;
+        Assert.Equal(new[] { "rest", "except:Spotify.exe", "except:chrome.exe", "except:Discord.exe", "except:game.exe", "except:other-app" },
+                     other.Select(i => i.Key));
+        Assert.Equal(new[] { "Everything else", "Spotify", "chrome", "Discord", "game", "Other app…" }, other.Select(i => i.Name));
+        Assert.Equal("Except the apps ticked below", other[0].Secondary);
+        Assert.All(other.Skip(1), i => Assert.True(i.IsNested));
+        Assert.False(other[0].IsNested);
+        Assert.All(other.Skip(1).SkipLast(1), i => Assert.Equal(TargetKind.Excluded, i.Kind));
+        Assert.All(other.Skip(1).SkipLast(1), i => Assert.True(i.IsCheck));
+        Assert.Equal("Not running", ItemByKey(s, "except:game.exe").Secondary);
+        // Apps another slider has are left out already: greyed, with its name.
+        var discord = ItemByKey(s, "except:Discord.exe");
+        Assert.Equal("Chat", discord.OwnedBy);
+        Assert.True(discord.IsLocked);
+        Assert.False(RowByKey(s, "except:Discord.exe").IsEnabled);
+        Assert.True(ItemByKey(s, "except:game.exe").IsLocked);
+        Assert.False(ItemByKey(s, "except:chrome.exe").IsLocked);
+        Assert.True(RowByKey(s, "except:chrome.exe").IsEnabled);
+        Assert.Contains("nested", RowByKey(s, "except:chrome.exe").Classes);
+
+        Click(s, "Main output");
+        Assert.Empty(ExceptRows(s));
+    }
+
+    [AvaloniaFact]
+    public void ExceptTick_KeepsTheChoice_DoneWritesIt()
+    {
+        using var s = Show();
+        Open(s, 2);
+
+        ClickKey(s, "except:chrome.exe");
+        Assert.True(ItemByKey(s, "except:chrome.exe").IsOn);
+        Assert.True(Item(s, "Everything else").IsOn);
+        Assert.False(Item(s, "chrome").IsOn);   // the Apps row is another thing
+        Assert.Empty(s.Config.Sliders[2].ExcludedApps);   // not yet
+
+        Done(s);
+        Assert.False(s.Controls.HasDialog);
+        Assert.Equal(SliderMappingType.Unmapped, s.Config.Sliders[2].Type);
+        Assert.Equal(new[] { "chrome.exe" }, s.Config.Sliders[2].ExcludedApps);
+        Assert.EndsWith("and leaves out chrome.", s.Vm.Sliders.Items[2].OtherAppsHint);
+    }
+
+    [AvaloniaFact]
+    public void ExceptTicks_SurviveSwitchingAway_ButOnlyEverythingElseWritesThem()
+    {
+        using var s = Show();
+        Open(s, 2);
+
+        ClickKey(s, "except:chrome.exe");
+        Click(s, "Spotify");
+        Assert.Empty(ExceptRows(s));
+        Click(s, "Everything else");
+        Assert.True(ItemByKey(s, "except:chrome.exe").IsOn);
+
+        Click(s, "Spotify");
+        Done(s);
+        Assert.Equal(SliderMappingType.Processes, s.Config.Sliders[2].Type);
+        Assert.Equal(new[] { "Spotify.exe" }, s.Config.Sliders[2].Processes);
+        Assert.Empty(s.Config.Sliders[2].ExcludedApps);
+    }
+
+    [AvaloniaFact]
+    public void LockedExceptRow_IgnoresToggleAndEnter()
+    {
+        using var s = Show();
+        Open(s, 2);
+
+        s.Dialog.Toggle(ItemByKey(s, "except:Discord.exe"));
+        Assert.False(ItemByKey(s, "except:Discord.exe").IsOn);
+
+        s.Window.KeyTextInput("discord");
+        Settle(s.Window);
+        s.Dialog.MoveSelection(1);   // from the Apps row to the Except row
+        Assert.True(ItemByKey(s, "except:Discord.exe").IsCurrent);
+        PressEnter(s);
+        Assert.DoesNotContain(ExceptRows(s), i => i.IsOn);
+        s.Dialog.Query = "";
+        Assert.True(Item(s, "Everything else").IsOn);
+    }
+
+    [AvaloniaFact]
+    public void ExceptSearch_MatchesExe_EnterTicks()
+    {
+        using var s = Show();
+        Open(s, 2);
+
+        s.Window.KeyTextInput("chrome.exe");
+        Settle(s.Window);
+        Assert.Contains(s.Dialog.VisibleItems, i => i.Key == "except:chrome.exe");
+        Assert.True(ItemByKey(s, "app:chrome.exe").IsCurrent);   // the Apps section comes first
+        s.Dialog.MoveSelection(1);
+        PressEnter(s);
+
+        Assert.True(ItemByKey(s, "except:chrome.exe").IsOn);
+        Done(s);
+        Assert.Equal(SliderMappingType.Unmapped, s.Config.Sliders[2].Type);
+        Assert.Equal(new[] { "chrome.exe" }, s.Config.Sliders[2].ExcludedApps);
+    }
+
+    [AvaloniaFact]
+    public void ExceptOtherApp_PicksExe_TicksItWithItsPath()
+    {
+        using var s = Show();
+        Open(s, 2);
+        s.Dialog.PickExe = () => Task.FromResult<string?>(@"C:\Games\Quest\quest.exe");
+
+        ClickKey(s, "except:other-app");
+        Assert.True(ItemByKey(s, "except:quest.exe").IsOn);
+        Assert.True(Item(s, "Everything else").IsOn);
+
+        Done(s);
+        Assert.Equal(SliderMappingType.Unmapped, s.Config.Sliders[2].Type);
+        Assert.Equal(new[] { "quest.exe" }, s.Config.Sliders[2].ExcludedApps);
+        Assert.Equal(@"C:\Games\Quest\quest.exe", s.Config.Sliders[2].AppPathFor("quest.exe"));
+    }
+
+    [AvaloniaFact]
+    public void UnchangedExclusions_DoneWritesNothing()
+    {
+        using var s = Show(c => c.Sliders[2].ExcludedApps.Add("chrome.exe"));
+        var saved = s.Config.Sliders[2].ExcludedApps;
+        Open(s, 2);
+        Assert.True(ItemByKey(s, "except:chrome.exe").IsOn);
+
+        Done(s);
+        Assert.False(s.Controls.HasDialog);
+        Assert.Same(saved, s.Config.Sliders[2].ExcludedApps);
+
+        // Unticking it is a change.
+        Open(s, 2);
+        ClickKey(s, "except:chrome.exe");
+        Done(s);
+        Assert.Empty(s.Config.Sliders[2].ExcludedApps);
+    }
+
     [AvaloniaFact]
     public void ZeroApps_Refused_ErrorClearsWhenFixed()
     {

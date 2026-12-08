@@ -336,6 +336,10 @@ public class SettingsCoverageTests
         // Slider 1: everything else.
         dialog = OpenTarget(page, window, vm, 1);
         ClickTarget(dialog, window, "Everything else");                        // Sliders[i].Type = Unmapped
+        ((TargetDialogViewModel)vm.Controls.Dialog!).PickExe = () => Task.FromResult<string?>(@"C:\Apps\Discord\Discord.exe");
+        Click(dialog.GetVisualDescendants().OfType<Button>()                  // Sliders[i].ExcludedApps
+            .First(b => b.Name == "TargetRowButton" && ((TargetItem)b.DataContext!).Key == "except:other-app"));
+        Settle(window);
         Click(Named<Button>(dialog, "DoneButton"));
         Settle(window);
 
@@ -357,6 +361,7 @@ public class SettingsCoverageTests
         Assert.Equal(SliderMappingType.Processes, s[0].Type);
         Assert.Equal(new[] { "spotify.exe", "vlc.exe" }, s[0].Processes);
         Assert.Equal(SliderMappingType.Unmapped, s[1].Type);
+        Assert.Equal(new[] { "Discord.exe" }, s[1].ExcludedApps);
         Assert.Equal(SliderMappingType.Device, s[2].Type);
         Assert.Equal("dev-2", s[2].Device!.Id);
         Assert.Equal("Headphones", s[2].Device!.FriendlyName);
