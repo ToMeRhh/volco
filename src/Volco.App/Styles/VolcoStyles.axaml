@@ -1303,7 +1303,7 @@
   <Style Selector="Button.TargetRow:disabled">
     <Setter Property="Opacity" Value="0.55"/>
   </Style>
-  <Style Selector="Button.TargetRow:disabled /template/ ContentPresenter#PART_ContentPresenter">
+  <Style Selector="Button.TargetRow:disabled:not(.current) /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="Transparent"/>
   </Style>
   <Style Selector="Border.Mark">

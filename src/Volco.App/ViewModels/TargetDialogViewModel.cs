@@ -273,7 +273,10 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
             var icon = iconSource is not null && _loaded.TryGetValue(iconSource, out var bitmap) ? bitmap : null;
             AppMeterViewModel? meter = null;
             if (running && !_meters.TryGetValue(app, out meter)) _meters[app] = meter = new AppMeterViewModel();
-            yield return new Entry(new TargetItem($"{keyPrefix}{app}", name, running ? app : "Not running", kind, isOn, owner, [])
+            var secondary = running ? app : "Not running";
+            // An Except row says so: while searching it may show without Everything else above it.
+            if (kind == TargetKind.Excluded) secondary = $"Except · {secondary}";
+            yield return new Entry(new TargetItem($"{keyPrefix}{app}", name, secondary, kind, isOn, owner, [])
                                    {
                                        IconKey = "Icon.Device.App",
                                        AppIcon = icon,
@@ -374,7 +377,10 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
                 else if (FuzzyMatcher.MatchItem(query, entry.Item.Name, entry.Extra) is { } match)
                 {
                     matches.Add((entry.Item with { Highlight = match.Indexes }, match.Score));
-                    if (match.Score > bestScore) (bestScore, _best) = (match.Score, entry.Item.Key);
+                    // A locked row is never the best; an Except row wins a tie with its Apps row,
+                    // so Enter leaves the app out while Everything else is the choice.
+                    if (!entry.Item.IsLocked && (match.Score > bestScore || (match.Score == bestScore && entry.Item.Kind == TargetKind.Excluded)))
+                        (bestScore, _best) = (match.Score, entry.Item.Key);
                 }
             }
             if (matches.Count == 0) continue;

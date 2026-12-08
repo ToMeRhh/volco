@@ -187,7 +187,7 @@ The sections are:
   - Multiple choice.
   - An app another slider has shows that slider's name as a pill. Done moves it here.
 - **Other:** Everything else (today's "All other apps"). Single choice. Done turns any other slider set to Everything else into "Not set" apps.
-  - While Everything else is the choice, an **Except** list is indented under it: the apps (as in Apps), then "Other app…". A tick leaves that app alone (the slider never sets its volume) and keeps the choice. An app another slider has is greyed with that slider's name. Choosing anything else hides the list and Done writes no exclusions. Spec `everything-else-exclusions.md`.
+  - While Everything else is the choice, an **Except** list is indented under it: the apps (as in Apps), then "Other app…". A tick leaves that app alone (the slider never sets its volume) and keeps the choice. An app another slider has is greyed with that slider's name. Each row's secondary text starts "Except · " (searching can show it without Everything else above it), and while searching Enter goes to an Except row before its Apps row, never to a greyed one. Choosing anything else hides the list and Done writes no exclusions. Spec `everything-else-exclusions.md`.
 
 ### 6.3 Search
 
