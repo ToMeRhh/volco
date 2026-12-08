@@ -115,6 +115,17 @@ public class SliderProcessor : IDisposable
         return mapped.ToList();
     }
 
+    /// <summary>The apps an Everything else slider leaves alone: every apps slider's apps and its own
+    /// excluded apps, each once (any case).</summary>
+    internal static List<string> UnmappedSkipNames(AppConfig config, SliderConfig slider)
+    {
+        var names = MappedProcessNames(config);
+        foreach (var app in slider.ExcludedApps)
+            if (!names.Contains(app, StringComparer.OrdinalIgnoreCase))
+                names.Add(app);
+        return names;
+    }
+
     /// <summary>
     /// Builds the human-readable label shown on the OSD for a slider.
     /// <paramref name="currentOutputName"/> is only used for Device sliders with
@@ -276,9 +287,9 @@ public class SliderProcessor : IDisposable
                     break;
 
                 case SliderMappingType.Unmapped:
-                    var mappedNames = MappedProcessNames(config);
-                    AppLog.Debug($"[Slider] index={sliderIndex} type=Unmapped mappedCount={mappedNames.Count} adc={value} vol={volume:F3}");
-                    _audio.SetSessionVolume(new SessionFilter.Unmapped(mappedNames), volume);
+                    var skipNames = UnmappedSkipNames(config, sliderConfig);
+                    AppLog.Debug($"[Slider] index={sliderIndex} type=Unmapped skipCount={skipNames.Count} adc={value} vol={volume:F3}");
+                    _audio.SetSessionVolume(new SessionFilter.Unmapped(skipNames), volume);
                     break;
             }
 
@@ -347,6 +358,9 @@ public class SliderProcessor : IDisposable
         for (int i = 0; i < config.Sliders.Count; i++)
         {
             if (config.Sliders[i].Type != SliderMappingType.Unmapped) continue;
+            // An app it excludes is left alone; another Everything else slider may still own it.
+            if (config.Sliders[i].ExcludedApps.Any(p => string.Equals(p, e.Session.ImageName, StringComparison.OrdinalIgnoreCase)))
+                continue;
 
             float? level;
             lock (_lock)

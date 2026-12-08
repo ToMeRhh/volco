@@ -122,6 +122,15 @@ public partial class SliderConfig
     /// by exe name alone.</summary>
     public Dictionary<string, string> AppPaths { get; set; } = new();
 
+    /// <summary>The apps whose exe paths <see cref="AppPaths"/> keeps: an apps slider's apps, an
+    /// Everything else slider's excluded apps, else none.</summary>
+    public IReadOnlyList<string> ListedApps() => Type switch
+    {
+        SliderMappingType.Processes => Processes,
+        SliderMappingType.Unmapped => ExcludedApps,
+        _ => Array.Empty<string>(),
+    };
+
     /// <summary>The saved exe path of <paramref name="app"/>, or null.</summary>
     public string? AppPathFor(string app)
         => AppPaths.TryGetValue(app.ToLowerInvariant(), out var path) && path.Length > 0 ? path : null;
@@ -256,18 +265,20 @@ public class AppConfig
     /// Written only by <c>ControllerConfigService</c>, on a confirmed save or an adopted read.</summary>
     public string? ControllerConfigBlob { get; set; }
 
-    /// <summary>The saved exe path of <paramref name="app"/> (an exe name) on the apps slider that
-    /// lists it (<see cref="SliderConfig.AppPaths"/>), or null. An app is on one slider at most.</summary>
+    /// <summary>The saved exe path of <paramref name="app"/> (an exe name) on the slider that lists
+    /// it (<see cref="SliderConfig.AppPaths"/>): an apps slider's app or an Everything else
+    /// slider's excluded app. Null when none has one.</summary>
     public string? AppPathFor(string app)
-        => Sliders.Where(s => s.Type == SliderMappingType.Processes).Select(s => s.AppPathFor(app)).FirstOrDefault(p => p is not null);
+        => Sliders.Where(s => s.Type is SliderMappingType.Processes or SliderMappingType.Unmapped)
+            .Select(s => s.AppPathFor(app)).FirstOrDefault(p => p is not null);
 
-    /// <summary>Saves where <paramref name="app"/>'s exe is on the apps slider that lists it (its
+    /// <summary>Saves where <paramref name="app"/>'s exe is on each slider that lists it (its
     /// session was seen there); returns whether anything changed.</summary>
     public bool RememberAppPath(string app, string path)
     {
         var changed = false;
         foreach (var slider in Sliders)
-            if (slider.Type == SliderMappingType.Processes && slider.Processes.Contains(app, StringComparer.OrdinalIgnoreCase))
+            if (slider.ListedApps().Contains(app, StringComparer.OrdinalIgnoreCase))
                 changed |= slider.RememberAppPath(app, path);
         return changed;
     }
