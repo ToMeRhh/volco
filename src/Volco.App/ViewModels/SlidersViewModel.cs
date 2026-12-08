@@ -138,6 +138,7 @@ public partial class SlidersViewModel : ObservableObject, ISliderCardOwner, IDis
         (x.Type, y.Type) = (y.Type, x.Type);
         (x.Device, y.Device) = (y.Device, x.Device);
         (x.Processes, y.Processes) = (y.Processes, x.Processes);
+        (x.ExcludedApps, y.ExcludedApps) = (y.ExcludedApps, x.ExcludedApps);
         (x.AppPaths, y.AppPaths) = (y.AppPaths, x.AppPaths);
         Items[a].Reload();
         Items[b].Reload();
@@ -169,7 +170,7 @@ public partial class SlidersViewModel : ObservableObject, ISliderCardOwner, IDis
                 .SelectMany(o => o.AppNames)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            item.SetOtherAppsHint(claimed);
+            item.SetOtherAppsHint(claimed, item.Config.ExcludedApps);
         }
     }
 
@@ -229,8 +230,9 @@ public partial class SlidersViewModel : ObservableObject, ISliderCardOwner, IDis
 
     /// <summary>
     /// The target dialog's Done (spec controls-page §6.2): <paramref name="item"/> takes the type,
-    /// device and apps of <paramref name="target"/>. Its apps leave every other slider, and another
-    /// slider set to everything else becomes an apps slider with no apps.
+    /// device, apps and excluded apps of <paramref name="target"/>. Its apps leave every other
+    /// slider (an Everything else slider's exclusions too), and another slider set to everything
+    /// else becomes an apps slider with no apps.
     /// </summary>
     internal void SetTarget(SliderItemViewModel item, SliderConfig target)
     {
@@ -245,10 +247,18 @@ public partial class SlidersViewModel : ObservableObject, ISliderCardOwner, IDis
                 cfg.Processes = kept;
                 cfg.AppPaths = PathsOf(kept, cfg.AppPaths);
             }
+            else if (target.Type == SliderMappingType.Processes && cfg.Type == SliderMappingType.Unmapped)
+            {
+                var kept = cfg.ExcludedApps.Where(p => !target.Processes.Contains(p, StringComparer.OrdinalIgnoreCase)).ToList();
+                if (kept.Count == cfg.ExcludedApps.Count) continue;
+                cfg.ExcludedApps = kept;
+                cfg.AppPaths = PathsOf(kept, cfg.AppPaths);
+            }
             else if (target.Type == SliderMappingType.Unmapped && cfg.Type == SliderMappingType.Unmapped)
             {
                 cfg.Type = SliderMappingType.Processes;
                 cfg.Processes = new List<string>();
+                cfg.ExcludedApps = new List<string>();
                 cfg.AppPaths = new Dictionary<string, string>();
             }
             else continue;
@@ -257,10 +267,11 @@ public partial class SlidersViewModel : ObservableObject, ISliderCardOwner, IDis
         item.Config.Type = target.Type;
         item.Config.Device = target.Type == SliderMappingType.Device ? target.Device : null;
         item.Config.Processes = target.Type == SliderMappingType.Processes ? new List<string>(target.Processes) : new List<string>();
+        item.Config.ExcludedApps = target.Type == SliderMappingType.Unmapped ? new List<string>(target.ExcludedApps) : new List<string>();
         // The dialog's paths (its picks) over the ones the slider already had, for the apps it keeps.
         var paths = new Dictionary<string, string>(item.Config.AppPaths);
         foreach (var (app, path) in target.AppPaths) paths[app] = path;
-        item.Config.AppPaths = PathsOf(item.Config.Processes, paths);
+        item.Config.AppPaths = PathsOf(item.Config.ListedApps(), paths);
         item.Reload();
         AppsChanged();
         Save();
@@ -286,6 +297,7 @@ public partial class SlidersViewModel : ObservableObject, ISliderCardOwner, IDis
         Name = s.Name,
         Type = s.Type,
         Processes = new List<string>(s.Processes),
+        ExcludedApps = new List<string>(s.ExcludedApps),
         AppPaths = new Dictionary<string, string>(s.AppPaths),
         Device = s.Device is null ? null : new DeviceRefConfig { Id = s.Device.Id, FriendlyName = s.Device.FriendlyName },
     };
