@@ -50,7 +50,8 @@
                     <DataTemplate x:DataType="vm:TargetItem">
                       <Grid Name="TargetRowHost" Classes="TargetRowHost" ColumnDefinitions="*,Auto">
                         <Button Name="TargetRowButton" Classes="TargetRow" Classes.on="{Binding IsOn}"
-                                Classes.current="{Binding IsCurrent}" Click="TargetRow_Click">
+                                Classes.current="{Binding IsCurrent}" Classes.nested="{Binding IsNested}"
+                                IsEnabled="{Binding !IsLocked}" Click="TargetRow_Click">
                           <Grid ColumnDefinitions="16,Auto,*,Auto,Auto" ColumnSpacing="10">
                             <Border Name="Mark" Classes="Mark" Classes.radio="{Binding IsRadio}" Classes.check="{Binding IsCheck}"
                                     IsVisible="{Binding HasMark}">

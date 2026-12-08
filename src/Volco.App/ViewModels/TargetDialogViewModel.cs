@@ -78,7 +78,8 @@ public sealed record TargetSection(string Name, bool IsCollapsed, IReadOnlyList<
 /// <summary>
 /// The target dialog (spec docs/design/controls-page.md §6.2, §6.3, §6.4): what a slider controls.
 /// Devices (the main output or one device) and Everything else are single choices; apps are ticked,
-/// several at once. The rows edit a draft; Done validates it and writes it through
+/// several at once, and so are the apps Everything else leaves out, in its Except list (spec
+/// everything-else-exclusions.md). The rows edit a draft; Done validates it and writes it through
 /// <see cref="SlidersViewModel"/>, moving ticked apps off other sliders and turning another
 /// Everything else slider into an empty apps one. Cancel, Escape or a click outside write nothing.
 /// </summary>
@@ -107,6 +108,10 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
     private SliderMappingType _type;
     private DeviceRefConfig? _device;
     private readonly List<string> _apps;
+
+    // Everything else's Except ticks: kept while another choice is made, written only with it.
+    private readonly List<string> _excluded;
+    private const string ExceptPrefix = "except:";
 
     // The ticked apps' exe paths (lower-case exe name → path): the slider's, and "Other app…" picks.
     private readonly Dictionary<string, string> _paths;
@@ -159,6 +164,7 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
         _type = _original.Type;
         _device = _original.Device;
         _apps = _type == SliderMappingType.Processes ? new List<string>(_original.Processes) : new List<string>();
+        _excluded = _type == SliderMappingType.Unmapped ? new List<string>(_original.ExcludedApps) : new List<string>();
         _paths = new Dictionary<string, string>(_original.AppPaths);
         _devices = sliders.Devices;
         Title = $"Slider {slider.Index + 1} controls";
@@ -234,18 +240,29 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
 
     private IEnumerable<Entry> AppEntries()
     {
+        foreach (var entry in AppRows(_apps, "app:", TargetKind.App, on: app => _type == SliderMappingType.Processes && _apps.Exists(a => SameApp(a, app))))
+            yield return entry;
+        yield return new Entry(new TargetItem("other-app", "Other app…", "", TargetKind.OtherApp, false, null, [])
+                               { IconKey = "Icon.Plus" }, "browse exe");
+    }
+
+    /// <summary>A row per app: the running ones, then <paramref name="ticked"/> and the apps saved on
+    /// any slider that aren't running. An app another slider has carries that slider's name unless
+    /// it is on here.</summary>
+    private IEnumerable<Entry> AppRows(IEnumerable<string> ticked, string keyPrefix, TargetKind kind, Func<string, bool> on)
+    {
         var sessions = LiveSessions();
         var live = sessions.Select(s => s.ImageName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         // Then the apps saved on any slider (or ticked here) that aren't running.
-        var saved = _apps.Concat(_sliders.Items.SelectMany(i => i.Config.Type == SliderMappingType.Processes ? i.Config.Processes : Enumerable.Empty<string>()))
+        var saved = ticked.Concat(_sliders.Items.SelectMany(i => i.Config.Type == SliderMappingType.Processes ? i.Config.Processes : Enumerable.Empty<string>()))
             .Where(a => a.Trim().Length > 0 && !live.Contains(a, StringComparer.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         foreach (var (app, running) in live.Select(a => (a, true)).Concat(saved.Select(a => (a, false))))
         {
-            var on = _type == SliderMappingType.Processes && _apps.Exists(a => SameApp(a, app));
-            var owner = on ? null : _sliders.Items.FirstOrDefault(i => i != _slider && i.Config.Type == SliderMappingType.Processes
-                                                                          && i.Config.Processes.Exists(p => SameApp(p, app)))?.Label;
+            var isOn = on(app);
+            var owner = isOn ? null : _sliders.Items.FirstOrDefault(i => i != _slider && i.Config.Type == SliderMappingType.Processes
+                                                                            && i.Config.Processes.Exists(p => SameApp(p, app)))?.Label;
             // A running app is named by its first session that has a display name; the exe name
             // is the fallback (an app Volco cannot open) and a saved app's name.
             var appSessions = running ? sessions.Where(s => SameApp(s.ImageName, app)).ToList() : [];
@@ -256,7 +273,7 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
             var icon = iconSource is not null && _loaded.TryGetValue(iconSource, out var bitmap) ? bitmap : null;
             AppMeterViewModel? meter = null;
             if (running && !_meters.TryGetValue(app, out meter)) _meters[app] = meter = new AppMeterViewModel();
-            yield return new Entry(new TargetItem($"app:{app}", name, running ? app : "Not running", TargetKind.App, on, owner, [])
+            yield return new Entry(new TargetItem($"{keyPrefix}{app}", name, running ? app : "Not running", kind, isOn, owner, [])
                                    {
                                        IconKey = "Icon.Device.App",
                                        AppIcon = icon,
@@ -264,8 +281,6 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
                                        Meter = meter,
                                    }, display is null ? app : $"{display} {app}");
         }
-        yield return new Entry(new TargetItem("other-app", "Other app…", "", TargetKind.OtherApp, false, null, [])
-                               { IconKey = "Icon.Plus" }, "browse exe");
     }
 
     /// <summary>Sets each running app's meter to its loudest session, and the meter of an app that
@@ -296,12 +311,13 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
         });
 
     /// <summary>Asks for the icons not asked for yet, all at once: the running apps', and the saved
-    /// exe paths' of the apps on a slider or ticked here; when the batch is done the list is
+    /// exe paths' of the apps on a slider or ticked here (or left out); when the batch is done the list is
     /// rebuilt once, on the UI thread.</summary>
     private void RequestIcons()
     {
         if (_icons is not { } icons) return;
-        var saved = _apps.Concat(_sliders.Items.Where(i => i.IsApps).SelectMany(i => i.AppNames))
+        var saved = _apps.Concat(_excluded).Concat(_sliders.Items.Where(i => i.IsApps).SelectMany(i => i.AppNames))
+            .Concat(_sliders.Items.Where(i => i.IsOtherApps).SelectMany(i => i.Config.ExcludedApps))
             .Select(SavedPath).OfType<string>();
         var sources = LiveSessions().Select(s => s.IconPath).Where(p => p.Length > 0).Concat(saved)
             .Distinct(StringComparer.OrdinalIgnoreCase).Where(p => _requested.Add(p)).ToList();
@@ -327,11 +343,19 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
         });
     }
 
+    /// <summary>Everything else and, while it is the choice, its Except list: the apps (ticked = left
+    /// alone), then "Other app…".</summary>
     private IEnumerable<Entry> OtherEntries()
     {
-        yield return new Entry(new TargetItem("rest", "Everything else", "", TargetKind.Rest,
-                                              _type == SliderMappingType.Unmapped, null, [])
+        var rest = _type == SliderMappingType.Unmapped;
+        yield return new Entry(new TargetItem("rest", "Everything else", rest ? "Except the apps ticked below" : "", TargetKind.Rest,
+                                              rest, null, [])
                                { IconKey = "Icon.Volume" }, "unmapped rest other apps");
+        if (!rest) yield break;
+        foreach (var entry in AppRows(_excluded, ExceptPrefix, TargetKind.Excluded, on: app => _excluded.Exists(a => SameApp(a, app))))
+            yield return entry;
+        yield return new Entry(new TargetItem(TargetItem.ExceptOtherAppKey, "Other app…", "", TargetKind.OtherApp, false, null, [])
+                               { IconKey = "Icon.Plus" }, "browse exe");
     }
 
     private void Rebuild()
@@ -414,11 +438,23 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
             case TargetKind.Rest:
                 _type = SliderMappingType.Unmapped;
                 break;
+            case TargetKind.Excluded:
+                // An app another slider has is left out already.
+                if (!item.IsLocked) ToggleExcluded(item.Key[ExceptPrefix.Length..]);
+                break;
             case TargetKind.OtherApp:
-                _ = AddOtherAppAsync();
+                _ = AddOtherAppAsync(exclude: item.Key == TargetItem.ExceptOtherAppKey);
                 return;
         }
         Changed();
+    }
+
+    /// <summary>Ticks or unticks an app in the Except list; the choice stays Everything else.</summary>
+    private void ToggleExcluded(string app)
+    {
+        var at = _excluded.FindIndex(a => SameApp(a, app));
+        if (at >= 0) _excluded.RemoveAt(at);
+        else _excluded.Add(app);
     }
 
     private void ToggleApp(string app)
@@ -433,9 +469,10 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
         else _apps.Add(app);
     }
 
-    /// <summary>"Other app…": the picked exe's file name is ticked. Nothing awaits it, so a
-    /// failure (the file picker's) is logged here.</summary>
-    private async Task AddOtherAppAsync()
+    /// <summary>"Other app…": the picked exe's file name is ticked, in Apps or, for the Except
+    /// list's (<paramref name="exclude"/>), as left out. Nothing awaits it, so a failure (the file
+    /// picker's) is logged here.</summary>
+    private async Task AddOtherAppAsync(bool exclude)
     {
         try
         {
@@ -443,8 +480,16 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
             var app = CommandPath.FileName(path);
             if (app.Length == 0) return;
             _paths[app.ToLowerInvariant()] = path;
-            if (_type != SliderMappingType.Processes || !_apps.Exists(a => SameApp(a, app))) ToggleApp(app);
-            _current = $"app:{app}";
+            if (exclude)
+            {
+                if (!_excluded.Exists(a => SameApp(a, app))) _excluded.Add(app);
+                _current = $"{ExceptPrefix}{app}";
+            }
+            else
+            {
+                if (_type != SliderMappingType.Processes || !_apps.Exists(a => SameApp(a, app))) ToggleApp(app);
+                _current = $"app:{app}";
+            }
             Changed();
             RequestIcons();
         }
@@ -465,7 +510,13 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
         Type = _type,
         Device = _type == SliderMappingType.Device ? _device : null,
         Processes = _type == SliderMappingType.Processes ? new List<string>(_apps) : new List<string>(),
-        AppPaths = _type == SliderMappingType.Processes ? SlidersViewModel.PathsOf(_apps, _paths) : new Dictionary<string, string>(),
+        ExcludedApps = _type == SliderMappingType.Unmapped ? new List<string>(_excluded) : new List<string>(),
+        AppPaths = _type switch
+        {
+            SliderMappingType.Processes => SlidersViewModel.PathsOf(_apps, _paths),
+            SliderMappingType.Unmapped => SlidersViewModel.PathsOf(_excluded, _paths),
+            _ => new Dictionary<string, string>(),
+        },
     };
 
     /// <summary>An app's exe path: picked here or saved on this slider, else saved on another.</summary>
@@ -482,6 +533,9 @@ public sealed partial class TargetDialogViewModel : ObservableObject, ISearchLis
             SliderMappingType.Processes => _apps.SequenceEqual(_original.Processes, StringComparer.OrdinalIgnoreCase)
                                            && SlidersViewModel.PathsOf(_apps, _paths).OrderBy(p => p.Key)
                                               .SequenceEqual(_original.AppPaths.OrderBy(p => p.Key)),
+            SliderMappingType.Unmapped => _excluded.SequenceEqual(_original.ExcludedApps, StringComparer.OrdinalIgnoreCase)
+                                          && SlidersViewModel.PathsOf(_excluded, _paths).OrderBy(p => p.Key)
+                                             .SequenceEqual(SlidersViewModel.PathsOf(_original.ExcludedApps, _original.AppPaths).OrderBy(p => p.Key)),
             _ => true,
         };
     }
