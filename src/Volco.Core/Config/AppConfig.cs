@@ -109,6 +109,10 @@ public partial class SliderConfig
     public SliderMappingType Type { get; set; } = SliderMappingType.Device;
     public List<string> Processes { get; set; } = new();
 
+    /// <summary>An Everything else slider's apps it leaves alone (exe names, any case): Volco never
+    /// sets their volume. Empty for any other type.</summary>
+    public List<string> ExcludedApps { get; set; } = new();
+
     /// <summary>null means "the current default output device".</summary>
     public DeviceRefConfig? Device { get; set; }
 

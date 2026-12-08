@@ -178,6 +178,89 @@ public class SliderProcessorTests
             c.Filter is SessionFilter.ByImageNames byNames && byNames.Names.Contains("spotify.exe"));
     }
 
+    // ── Everything else: excluded apps (spec docs/design/everything-else-exclusions.md) ───────
+
+    [Fact]
+    public async Task UnmappedSlider_FilterSkipsItsExcludedApps()
+    {
+        var configManager = NewConfigManager();
+        configManager.Config.Sliders.Clear();
+        configManager.Config.Sliders.Add(new SliderConfig { Index = 0, Type = SliderMappingType.Processes, Processes = { "spotify.exe" } });
+        configManager.Config.Sliders.Add(new SliderConfig { Index = 1, Type = SliderMappingType.Unmapped, ExcludedApps = { "Discord.exe" } });
+
+        using var audio = new FakeAudioEngine();
+        using var processor = new SliderProcessor(audio, configManager);
+
+        processor.HandleSliderEvent(1, 1024);
+        await WaitForAsync(() => audio.Snapshot(audio.SessionVolumeCalls).Any(c => c.Filter is SessionFilter.Unmapped));
+
+        var unmapped = Assert.IsType<SessionFilter.Unmapped>(audio.Snapshot(audio.SessionVolumeCalls).First().Filter);
+        Assert.Contains("spotify.exe", unmapped.MappedNames);
+        Assert.Contains("Discord.exe", unmapped.MappedNames);
+    }
+
+    [Fact]
+    public async Task UnmappedSlider_AppBothExcludedAndOnAppsSlider_ListedOnce()
+    {
+        var configManager = NewConfigManager();
+        configManager.Config.Sliders.Clear();
+        configManager.Config.Sliders.Add(new SliderConfig { Index = 0, Type = SliderMappingType.Processes, Processes = { "discord.exe" } });
+        configManager.Config.Sliders.Add(new SliderConfig { Index = 1, Type = SliderMappingType.Unmapped, ExcludedApps = { "Discord.exe" } });
+
+        using var audio = new FakeAudioEngine();
+        using var processor = new SliderProcessor(audio, configManager);
+
+        processor.HandleSliderEvent(1, 1024);
+        await WaitForAsync(() => audio.Snapshot(audio.SessionVolumeCalls).Any(c => c.Filter is SessionFilter.Unmapped));
+
+        var unmapped = Assert.IsType<SessionFilter.Unmapped>(audio.Snapshot(audio.SessionVolumeCalls).First().Filter);
+        Assert.Single(unmapped.MappedNames, n => string.Equals(n, "discord.exe", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task NewSessionExcludedByUnmappedSlider_GetsNoVolume()
+    {
+        var configManager = NewConfigManager();
+        configManager.Config.Sliders.Clear();
+        configManager.Config.Sliders.Add(new SliderConfig { Index = 0, Type = SliderMappingType.Unmapped, ExcludedApps = { "discord.exe" } });
+
+        using var audio = new FakeAudioEngine();
+        using var processor = new SliderProcessor(audio, configManager);
+
+        processor.HandleSliderEvent(0, 1024);
+        await WaitForAsync(() => audio.Snapshot(audio.SessionVolumeCalls).Count >= 1);
+        var before = audio.Snapshot(audio.SessionVolumeCalls).Count;
+
+        audio.RaiseSessionCreated(new AudioSessionInfo("inst-1", 5, "Discord.exe", "dev-1", false));
+
+        Assert.Equal(before, audio.Snapshot(audio.SessionVolumeCalls).Count);
+    }
+
+    [Fact]
+    public async Task NewSessionExcludedByFirstUnmappedSlider_FallsToSecond()
+    {
+        var configManager = NewConfigManager();
+        configManager.Config.Sliders.Clear();
+        configManager.Config.Sliders.Add(new SliderConfig { Index = 0, Type = SliderMappingType.Unmapped, ExcludedApps = { "discord.exe" } });
+        configManager.Config.Sliders.Add(new SliderConfig { Index = 1, Type = SliderMappingType.Unmapped });
+
+        using var audio = new FakeAudioEngine();
+        using var processor = new SliderProcessor(audio, configManager);
+
+        processor.HandleSliderEvent(0, 1024);
+        processor.HandleSliderEvent(1, 2048);
+        await WaitForAsync(() => audio.Snapshot(audio.SessionVolumeCalls).Count >= 2);
+        var before = audio.Snapshot(audio.SessionVolumeCalls).Count;
+
+        audio.RaiseSessionCreated(new AudioSessionInfo("inst-1", 5, "discord.exe", "dev-1", false));
+
+        var calls = audio.Snapshot(audio.SessionVolumeCalls);
+        Assert.Equal(before + 1, calls.Count);
+        var (filter, level) = calls[^1];
+        Assert.Equal(new[] { "discord.exe" }, Assert.IsType<SessionFilter.ByImageNames>(filter).Names);
+        Assert.Equal(2048 / 4095f, level, 3);
+    }
+
     // ── Fix B: OSD must not show for a Device slider whose target doesn't resolve ─────────────
 
     [Fact]
