@@ -422,6 +422,7 @@ public class TargetDialogTests
         // A locked row is never where Enter goes first: the Apps row is.
         Assert.True(ItemByKey(s, "app:Discord.exe").IsCurrent);
         s.Dialog.MoveSelection(1);   // from the Apps row to the Except row
+        Settle(s.Window);
         Assert.True(ItemByKey(s, "except:Discord.exe").IsCurrent);
         // The keyboard cursor still shows on it.
         var presenter = RowByKey(s, "except:Discord.exe").GetVisualDescendants().OfType<ContentPresenter>()
