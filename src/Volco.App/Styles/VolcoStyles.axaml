@@ -1295,6 +1295,17 @@
   <Style Selector="Button.TargetRow.on /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
   </Style>
+  <!-- Everything else's Except list: indented under it by the mark's column and spacing. An app
+       another slider has is greyed (it is left out already). -->
+  <Style Selector="Button.TargetRow.nested">
+    <Setter Property="Margin" Value="26,0,0,0"/>
+  </Style>
+  <Style Selector="Button.TargetRow:disabled">
+    <Setter Property="Opacity" Value="0.55"/>
+  </Style>
+  <Style Selector="Button.TargetRow:disabled:not(.current) /template/ ContentPresenter#PART_ContentPresenter">
+    <Setter Property="Background" Value="Transparent"/>
+  </Style>
   <Style Selector="Border.Mark">
     <Setter Property="Width" Value="16"/>
     <Setter Property="Height" Value="16"/>

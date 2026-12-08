@@ -111,6 +111,42 @@ public class ConfigManagerTests
     }
 
     [Fact]
+    public void ExcludedApps_RoundTripsAsCamelCase()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Sliders[0] = new SliderConfig { Type = SliderMappingType.Unmapped, ExcludedApps = { "Discord.exe" } };
+
+        var json = JsonSerializer.Serialize(config, ConfigJsonContext.Default.AppConfig);
+        Assert.Contains("\"excludedApps\"", json);
+        var back = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.AppConfig)!;
+        Assert.Equal(new[] { "Discord.exe" }, back.Sliders[0].ExcludedApps);
+        // Absent in an older file: empty.
+        Assert.Empty(JsonSerializer.Deserialize("""{ "sliders": [ { "type": "Unmapped" } ] }""", ConfigJsonContext.Default.AppConfig)!
+            .Sliders[0].ExcludedApps);
+    }
+
+    [Fact]
+    public void AppPathFor_FindsAnExcludedAppsPath()
+    {
+        var config = new AppConfig
+        {
+            Sliders =
+            {
+                new SliderConfig
+                {
+                    Type = SliderMappingType.Unmapped, ExcludedApps = { "Discord.exe" },
+                    AppPaths = { ["discord.exe"] = @"C:\D\Discord.exe" },
+                },
+            },
+        };
+
+        Assert.Equal(@"C:\D\Discord.exe", config.AppPathFor("Discord.exe"));
+        Assert.True(config.RememberAppPath("discord.exe", @"C:\E\Discord.exe"));
+        Assert.Equal(@"C:\E\Discord.exe", config.AppPathFor("discord.exe"));
+        Assert.False(config.RememberAppPath("chrome.exe", @"C:\C\chrome.exe"));
+    }
+
+    [Fact]
     public void AppConfig_OldJsonWithoutTuningFields_UsesDefaults()
     {
         // JSON predating tuning fields

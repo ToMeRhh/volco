@@ -244,10 +244,17 @@ public partial class SliderItemViewModel : ObservableObject, IDeviceLabeler
         IsActive = true;
     }
 
-    internal void SetOtherAppsHint(IReadOnlyCollection<string> claimedByOthers)
-        => OtherAppsHint = claimedByOthers.Count == 0
-            ? "Controls every app that no other slider lists."
-            : $"Controls every app that no other slider lists (everything except {string.Join(", ", claimedByOthers)}).";
+    /// <summary>"Controls every app that no other slider lists", then the apps other sliders have
+    /// and the ones this slider leaves out (spec everything-else-exclusions.md).</summary>
+    internal void SetOtherAppsHint(IReadOnlyCollection<string> claimedByOthers, IReadOnlyCollection<string> excluded)
+    {
+        var text = claimedByOthers.Count == 0
+            ? "Controls every app that no other slider lists"
+            : $"Controls every app that no other slider lists (everything except {string.Join(", ", claimedByOthers)})";
+        OtherAppsHint = excluded.Count == 0
+            ? text + "."
+            : $"{text}, and leaves out {string.Join(", ", excluded.Select(CommandPath.FileNameWithoutExtension))}.";
+    }
 
     /// <summary>
     /// Re-seeds the device picker after a device was plugged in, removed or renamed. Re-reads the
