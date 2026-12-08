@@ -1,9 +1,11 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -352,7 +354,8 @@ public class TargetDialogTests
         Assert.False(other[0].IsNested);
         Assert.All(other.Skip(1).SkipLast(1), i => Assert.Equal(TargetKind.Excluded, i.Kind));
         Assert.All(other.Skip(1).SkipLast(1), i => Assert.True(i.IsCheck));
-        Assert.Equal("Not running", ItemByKey(s, "except:game.exe").Secondary);
+        Assert.Equal("Except · Not running", ItemByKey(s, "except:game.exe").Secondary);
+        Assert.Equal("Except · Spotify.exe", ItemByKey(s, "except:Spotify.exe").Secondary);
         // Apps another slider has are left out already: greyed, with its name.
         var discord = ItemByKey(s, "except:Discord.exe");
         Assert.Equal("Chat", discord.OwnedBy);
@@ -416,8 +419,14 @@ public class TargetDialogTests
 
         s.Window.KeyTextInput("discord");
         Settle(s.Window);
+        // A locked row is never where Enter goes first: the Apps row is.
+        Assert.True(ItemByKey(s, "app:Discord.exe").IsCurrent);
         s.Dialog.MoveSelection(1);   // from the Apps row to the Except row
         Assert.True(ItemByKey(s, "except:Discord.exe").IsCurrent);
+        // The keyboard cursor still shows on it.
+        var presenter = RowByKey(s, "except:Discord.exe").GetVisualDescendants().OfType<ContentPresenter>()
+            .First(p => p.Name == "PART_ContentPresenter");
+        Assert.NotEqual(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(presenter.Background).Color);
         PressEnter(s);
         Assert.DoesNotContain(ExceptRows(s), i => i.IsOn);
         s.Dialog.Query = "";
@@ -433,8 +442,10 @@ public class TargetDialogTests
         s.Window.KeyTextInput("chrome.exe");
         Settle(s.Window);
         Assert.Contains(s.Dialog.VisibleItems, i => i.Key == "except:chrome.exe");
-        Assert.True(ItemByKey(s, "app:chrome.exe").IsCurrent);   // the Apps section comes first
-        s.Dialog.MoveSelection(1);
+        // The Except row says what it is, and Enter goes to it while Everything else is the choice.
+        Assert.Equal("Except · chrome.exe", ItemByKey(s, "except:chrome.exe").Secondary);
+        Assert.Equal("chrome.exe", ItemByKey(s, "app:chrome.exe").Secondary);
+        Assert.True(ItemByKey(s, "except:chrome.exe").IsCurrent);
         PressEnter(s);
 
         Assert.True(ItemByKey(s, "except:chrome.exe").IsOn);
